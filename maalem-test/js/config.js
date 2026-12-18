@@ -5,5 +5,6 @@
 //   - anon / publishable key → SUPABASE_ANON_KEY
 // Ces deux codes peuvent être publics. Ne mettez JAMAIS ici la clé « service_role » ou « secret ».
 // ============================================================
-export const SUPABASE_URL = 'https://VOTRE-PROJET.supabase.co';
-export const SUPABASE_ANON_KEY = 'VOTRE-CLE-ANON';
+// Codes du projet Supabase (publics, sans danger). Ne jamais mettre la clé « service_role » ou « secret ».
+export const SUPABASE_URL = 'https://ehkckaombjdjfsjuhqup.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_4TMtofhQz8qR73hfXc0avg_0qcnd6Az';
