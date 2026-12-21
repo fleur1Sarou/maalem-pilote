@@ -44,17 +44,26 @@ export function stars(n, size = 14) {
 }
 export const catName = id => t('cat_' + id);
 export const problemName = p => t('pb_' + p);
-export const slotName = s => t('slot_' + s);
+export function slotName(s) {
+  if (!s) return '';
+  if (s === 'asap') return t('slot_asap');
+  const m = /^(\d{4}-\d{2}-\d{2})\|([0-2])$/.exec(s);
+  if (!m) return t('slot_' + s);
+  const [y, mo, d] = m[1].split('-').map(Number);
+  const date = new Date(y, mo - 1, d);
+  const loc = lang() === 'en' ? 'en-GB' : lang() === 'ar' ? 'ar-MA' : 'fr-FR';
+  return date.toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + t(['morning', 'afternoon', 'evening'][Number(m[2])]) + ' ' + ['8h–12h', '14h–18h', '18h–21h'][Number(m[2])];
+}
 export const catIcon = (id, s = 22) => icon(category(id)?.icon || 'dots', s);
 
 export function statusBadge(s) {
-  const cls = { searching: 'soft-amber', assigned: '', enroute: 'soft-amber', arrived: '', quote: 'blue', working: '', done: 'amber', closed: 'gray', cancelled: 'red', refused: 'red' }[s] || 'gray';
+  const cls = { searching: 'soft-amber', assigned: '', quote: 'blue', confirmed: '', enroute: 'soft-amber', arrived: '', working: '', done: 'amber', closed: 'gray', cancelled: 'red', refused: 'red' }[s] || 'gray';
   return `<span class="badge ${cls}">${t('st_' + s)}</span>`;
 }
 
 export function timeline(r) {
   const catering = category(r.category)?.catering;
-  const order = catering ? ['searching', 'assigned', 'quote', 'working', 'done', 'closed'] : ['searching', 'assigned', 'enroute', 'arrived', 'quote', 'working', 'done', 'closed'];
+  const order = catering ? ['searching', 'assigned', 'quote', 'confirmed', 'done', 'closed'] : ['searching', 'assigned', 'quote', 'confirmed', 'enroute', 'arrived', 'working', 'done', 'closed'];
   const idx = order.indexOf(r.status);
   const when = s => {
     const e = [...r.timeline].reverse().find(x => x.s === s);
@@ -62,7 +71,7 @@ export function timeline(r) {
   };
   return `<div class="timeline">${order.map((s, i) => {
     const state = i < idx ? '' : i === idx ? 'now' : 'todo';
-    const key = catering && s === 'working' ? 'tl_working_c' : 'tl_' + s;
+    const key = catering && s === 'confirmed' ? 'tl_confirmed_c' : 'tl_' + s;
     return `<div class="tl ${state}"><i class="pt"></i><div><b>${t(key)}</b><span>${i <= idx ? when(s) : ''}</span></div></div>`;
   }).join('')}</div>`;
 }

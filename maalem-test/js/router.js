@@ -1,6 +1,6 @@
 // Navigation par l'adresse (#/...) et gestion des clics et formulaires
 import { db, artisan } from './store.js';
-import { destroyMap } from './map.js';
+import { destroyMap, destroyExtraMaps } from './map.js';
 import { close } from './ui.js';
 
 const routes = [];
@@ -60,6 +60,7 @@ export function rerender(keepScroll = true) {
   if (out.html === '') return; // redirection en cours
   current?.out?.cleanup?.();
   destroyMap();
+  destroyExtraMaps();
   close();
   app.className = out.wide ? 'wide' : '';
   app.innerHTML = out.html + (out.extra || '');

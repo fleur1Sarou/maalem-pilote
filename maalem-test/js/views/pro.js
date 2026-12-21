@@ -4,20 +4,23 @@ import { icon } from '../icons.js';
 import { esc, money, toast, readImage, uid, now } from '../util.js';
 import {
   db, save, me, user, artisan, request, shortName, fullName, category, ZONES, CATEGORIES,
-  setStatus, addMessage, makeQuote, quoteTotal, livePos, etaMin, unreadFor, COMMISSION, DIAG_FEE, BLOCK_LIMIT,
-  acceptRequest, declineRequest, removeService, newId, posOfArtisan, zonePos,
+  setStatus, addMessage, makeQuote, quoteTotal, livePos, etaMin, unreadFor, COMMISSION, BLOCK_LIMIT,
+  acceptRequest, declineRequest, removeService, newId, posOfArtisan, zonePos, slotFits, setPassword,
 } from '../store.js';
 import { topbar, tabbar, avatar, catName, catIcon, problemName, slotName, statusBadge, timeline, empty, sheet, close, langBtn, fmtDate, fmtTime } from '../ui.js';
 import { mountMap } from '../map.js';
 import { go, rerender, query } from '../router.js';
 
 const A = () => artisan(db.session.userId);
-const LIVE = ['assigned', 'enroute', 'arrived', 'quote', 'working', 'done'];
+const LIVE = ['assigned', 'quote', 'confirmed', 'enroute', 'arrived', 'working', 'done'];
 const mine = () => db.requests.filter(r => r.artisanId === db.session.userId).sort((a, b) => b.createdAt - a.createdAt);
 export const incoming = () => {
   const a = A();
   if (!a?.online || a.commissionDue >= BLOCK_LIMIT) return [];
-  return db.requests.filter(r => r.status === 'searching' && a.trades.includes(r.category) && (!r.artisanId || r.artisanId === a.userId) && !(r.declined || []).includes(a.userId));
+  const p0 = posOfArtisan(a);
+  const near = r => !r.pos || Math.hypot((p0[0] - r.pos[0]) * 111, (p0[1] - r.pos[1]) * 92) <= (a.radiusKm || 15);
+  return db.requests.filter(r => r.status === 'searching' && a.trades.includes(r.category) && !(r.declined || []).includes(a.userId)
+    && (r.targetId === a.userId || (!r.targetId && near(r) && slotFits(a.avail, a.urgent, r.slot))));
 };
 
 export function dashboard() {
@@ -70,7 +73,7 @@ export function incomingDetail({ id }) {
   if (!r) return go('pro');
   if (r.status !== 'searching') return go('pro/mission/' + id);
   const c = category(r.category);
-  const fee = c.catering ? quoteTotal(makeQuote(r)) : DIAG_FEE;
+  const fee = c.catering ? quoteTotal(makeQuote(r)) : 0;
   const started = r._seen || (r._seen = now());
   const left = () => Math.max(0, 60 - Math.floor((now() - started) / 1000));
   const p0 = posOfArtisan(a);
@@ -85,13 +88,12 @@ export function incomingDetail({ id }) {
         <div class="card" style="gap:2px"><span class="xs muted">${t('where')}</span><b>${esc(user(r.clientId)?.quarter || '')} · ${String(dist).replace('.', ',')} km</b><span class="xs muted">${t('exact_after')}</span></div>
         <div class="card" style="gap:2px"><span class="xs muted">${t('when')}</span><b>${r.slot ? slotName(r.slot) : esc(r.date || '')}</b>${r.guests && c.catering ? `<span class="xs muted">${t('n_guests', { n: esc(r.guests) })}</span>` : ''}</div>
       </div>
-      <div class="card" style="text-align:start">
-        <div class="kv"><span class="muted">${c.catering ? t('order_amount') : t('diag_paid')}</span><span>${money(fee)}</span></div>
+      ${c.catering ? `<div class="card" style="text-align:start">
+        <div class="kv"><span class="muted">${t('order_amount')}</span><span>${money(fee)}</span></div>
         <div class="kv"><span class="muted">${t('commission_pct', { pct: Math.round(COMMISSION * 100) })}</span><span>− ${money(fee * COMMISSION)}</span></div>
         <div class="divider" style="background:rgba(255,255,255,.15)"></div>
-        <div class="row between"><b>${c.catering ? t('your_gain') : t('min_gain')}</b><b style="color:var(--a);font-size:22px">${money(fee * (1 - COMMISSION))}</b></div>
-        ${c.catering ? '' : `<p class="xs muted">${t('plus_quote')}</p>`}
-      </div>
+        <div class="row between"><b>${t('your_gain')}</b><b style="color:var(--a);font-size:22px">${money(fee * (1 - COMMISSION))}</b></div>
+      </div>` : `<div class="card small" style="text-align:start">${t('remote_quote_rule', { pct: Math.round(COMMISSION * 100) })}</div>`}
       ${r.desc ? `<div class="card" style="text-align:start"><span class="label" style="color:rgba(255,255,255,.7)">${t('client_message')}</span><p>« ${esc(r.desc)} »</p>${r.photos.length ? `<div class="photo-row">${r.photos.map(p => `<div class="photo has" style="background-image:url('${p}')"></div>`).join('')}</div>` : ''}</div>` : ''}
     </div>
     <div class="footer-cta" style="background:var(--g-dark);border-color:rgba(255,255,255,.1)"><button class="btn ghost" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.3);flex:0 0 34%" data-act="decline" data-id="${r.id}">${t('refuse')}</button><button class="btn amber" data-act="accept" data-id="${r.id}">${t('accept_request')}</button></div></div>`,
@@ -108,28 +110,40 @@ export function mission({ id }) {
   if (!r || r.artisanId !== db.session.userId) return go('pro');
   const c = category(r.category);
   const cu = user(r.clientId);
-  const showMap = !c.catering && ['assigned', 'enroute'].includes(r.status);
+  const showMap = !c.catering && ['confirmed', 'enroute'].includes(r.status);
   const gmaps = `https://www.google.com/maps/dir/?api=1&destination=${r.pos[0]},${r.pos[1]}`;
+  const adjusting = r._adjust && ['arrived', 'working'].includes(r.status);
+  const adjustBtn = c.catering ? '' : `<button class="btn ghost" data-act="adjust-quote" data-id="${r.id}">${t('adjust_quote')}</button>`;
   let action = '', block = '';
   switch (r.status) {
     case 'assigned':
       if (c.catering) { block = quoteForm(r, true); action = `<button class="btn" data-act="send-quote" data-id="${r.id}">${t('confirm_booking')}</button>`; }
+      else {
+        block = `<div class="card amber small row top">${icon('chat', 18)}<span>${t('remote_diag_help')}</span></div>${quoteForm(r)}`;
+        action = `<a class="btn ghost" href="#/chat/${r.id}">${icon('chat', 18)} ${t('message')}</a><button class="btn" data-act="send-quote" data-id="${r.id}">${t('send_quote')}</button>`;
+      }
+      break;
+    case 'quote':
+      block = `<div class="card soft center small" style="padding:18px">${icon('clock', 26)}<b>${r.quote?.revised ? t('waiting_revised_answer') : t('waiting_client_answer')}</b><span>${t('quote_total')} : ${money(quoteTotal(r.quote))}</span>${r.quote?.revised ? '' : `<span class="xs">${t('dont_move_yet')}</span>`}</div>`;
+      break;
+    case 'confirmed':
+      block = `<div class="card soft small" style="gap:6px"><b>${icon('check', 16)} ${t('both_agreed_pro')}</b><span>${t('deposit_received', { amount: money(r.deposit) })} · ${t('quote_total')} : ${money(quoteTotal(r.quote))}</span></div>`;
+      if (c.catering) action = `<button class="btn" data-act="finish" data-id="${r.id}">${t('delivered_btn')}</button>`;
       else action = `<a class="btn ghost" href="${gmaps}" target="_blank" rel="noopener">${icon('nav', 18)} ${t('itinerary')}</a><button class="btn" data-act="on-way" data-id="${r.id}">${t('i_am_on_way')}</button>`;
       break;
     case 'enroute':
       action = `<a class="btn ghost" href="${gmaps}" target="_blank" rel="noopener">${icon('nav', 18)} ${t('itinerary')}</a><button class="btn" data-act="arrived" data-id="${r.id}">${t('i_arrived')}</button>`;
       break;
     case 'arrived':
-      block = quoteForm(r);
-      action = `<button class="btn" data-act="send-quote" data-id="${r.id}">${t('send_quote')}</button>`;
-      break;
-    case 'quote':
-      block = `<div class="card soft center small" style="padding:18px">${icon('clock', 26)}<b>${t('waiting_client_answer')}</b><span>${t('quote_total')} : ${money(quoteTotal(r.quote))}</span></div>`;
+      if (adjusting) { block = quoteForm(r, false, true); action = `<button class="btn ghost" data-act="adjust-cancel" data-id="${r.id}">${t('cancel')}</button><button class="btn" data-act="send-revised" data-id="${r.id}">${t('send_revised')}</button>`; break; }
+      block = `<div class="card small">${t('arrived_check', { total: money(quoteTotal(r.quote)) })}</div>`;
+      action = `${adjustBtn}<button class="btn" data-act="start-work" data-id="${r.id}">${t('start_work')}</button>`;
       break;
     case 'working':
-      block = `<div class="card"><b>${c.catering ? t('prep_running') : t('work_running')}</b><p class="small muted">${t('deposit_received', { amount: money(r.deposit) })}</p>
-        ${c.catering ? '' : `<label class="upload ${r.after ? 'done img' : ''}" style="${r.after ? `background-image:linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25)),url('${r.after}')` : ''}">${icon(r.after ? 'check' : 'camera', 22)}<span>${r.after ? t('after_photo_added') : t('add_after_photo')}</span><input type="file" accept="image/*" capture="environment" data-after="${r.id}"></label>`}</div>`;
-      action = `<button class="btn" data-act="finish" data-id="${r.id}">${c.catering ? t('delivered_btn') : t('work_done_btn')}</button>`;
+      if (adjusting) { block = quoteForm(r, false, true); action = `<button class="btn ghost" data-act="adjust-cancel" data-id="${r.id}">${t('cancel')}</button><button class="btn" data-act="send-revised" data-id="${r.id}">${t('send_revised')}</button>`; break; }
+      block = `<div class="card"><b>${t('work_running')}</b><p class="small muted">${t('deposit_received', { amount: money(r.deposit) })} · ${t('quote_total')} : ${money(quoteTotal(r.quote))}</p>
+        <label class="upload ${r.after ? 'done img' : ''}" style="${r.after ? `background-image:linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25)),url('${r.after}')` : ''}">${icon(r.after ? 'check' : 'camera', 22)}<span>${r.after ? t('after_photo_added') : t('add_after_photo')}</span><input type="file" accept="image/*" capture="environment" data-after="${r.id}"></label></div>`;
+      action = `${adjustBtn}<button class="btn" data-act="finish" data-id="${r.id}">${t('work_done_btn')}</button>`;
       break;
     case 'done':
       block = `<div class="card soft center small" style="padding:18px">${icon('wallet', 26)}<b>${t('waiting_payment')}</b><span>${t('left_to_pay')} : ${money(quoteTotal(r.quote) - r.deposit)}</span></div>`;
@@ -141,7 +155,7 @@ export function mission({ id }) {
       break;
     }
     case 'refused':
-      block = `<div class="card small">${t('pro_quote_refused', { amount: money(DIAG_FEE * (1 - COMMISSION)) })}</div>`; break;
+      block = `<div class="card small">${t('pro_quote_refused_free')}</div>`; break;
     case 'cancelled':
       block = `<div class="card small">${t('pro_cancelled')}</div>`; break;
   }
@@ -177,15 +191,16 @@ export function mission({ id }) {
   } };
 }
 
-function quoteForm(r, catering = false) {
+function quoteForm(r, catering = false, revising = false) {
   const q = r.quote || makeQuote(r);
   return `<form class="card" data-form="quote" data-id="${r.id}">
-    <b>${catering ? t('confirm_price') : t('your_diagnosis_quote')}</b>
+    <b>${catering ? t('confirm_price') : revising ? t('adjust_quote') : t('your_diagnosis_quote')}</b>
+    ${revising ? `<p class="xs muted">${t('adjust_help')}</p>` : ''}
     <label class="field"><span>${catering ? t('details') : t('diagnosis')}</span><textarea class="input" name="diagnosis" required>${esc(q.diagnosis)}</textarea></label>
     <div class="grid2"><label class="field"><span>${catering ? t('price') : t('labor')} (MAD)</span><input class="input" type="number" min="0" name="labor" value="${q.labor}" required></label>
     ${catering ? '' : `<label class="field"><span>${t('parts')} (MAD)</span><input class="input" type="number" min="0" name="parts" value="${q.parts}"></label>`}</div>
     ${catering ? '' : `<label class="field"><span>${t('duration')}</span><input class="input" name="duration" value="${esc(q.duration)}"></label>`}
-    <p class="xs muted">${t('quote_help')}</p></form>`;
+    <p class="xs muted">${catering ? t('quote_help') : t('quote_help_remote')}</p></form>`;
 }
 
 export function proRequests() {
@@ -200,13 +215,13 @@ export function proRequests() {
 
 export function earnings() {
   const a = A();
-  const closed = mine().filter(r => r.status === 'closed' || r.status === 'refused');
+  const closed = mine().filter(r => r.status === 'closed');
   return { html: `<div class="screen">${topbar(t('tab_earnings'), '', '')}
     <div class="scroll tight">
       <div class="grid2"><div class="card green" style="gap:2px"><span class="small" style="opacity:.85">${t('earned_today')}</span><b style="font-size:22px">${money(a.earningsToday)}</b></div><div class="card" style="gap:2px"><span class="small muted">${t('this_week')}</span><b style="font-size:22px">${money(a.earningsWeek)}</b></div></div>
       <div class="card"><div class="row between"><b>${t('commission_due')}</b><b>${money(a.commissionDue)}</b></div><p class="xs muted">${t('commission_explain')}</p>${a.commissionDue ? `<button class="btn sm" data-act="settle">${t('settle')}</button>` : ''}</div>
       <div class="label">${t('history')}</div>
-      ${closed.length ? closed.map(r => { const total = r.status === 'refused' ? DIAG_FEE : quoteTotal(r.quote); return `<a class="list-item" href="#/pro/mission/${r.id}"><div class="grow"><b>${catName(r.category)}</b><div class="small muted">${fmtDate(r.createdAt)} · ${r.status === 'refused' ? t('diag_only') : r.payMethod === 'cash' ? t('cash') : t('pm_card')}</div></div><b style="color:var(--g)">+ ${money(total * (1 - COMMISSION) + (r.review?.tip || 0))}</b></a>`; }).join('') : empty('wallet', t('no_earnings'))}
+      ${closed.length ? closed.map(r => { const total = r.status === 'refused' ? 0 : quoteTotal(r.quote); return `<a class="list-item" href="#/pro/mission/${r.id}"><div class="grow"><b>${catName(r.category)}</b><div class="small muted">${fmtDate(r.createdAt)} · ${r.status === 'refused' ? t('diag_only') : r.payMethod === 'cash' ? t('cash') : t('pm_card')}</div></div><b style="color:var(--g)">+ ${money(total * (1 - COMMISSION) + (r.review?.tip || 0))}</b></a>`; }).join('') : empty('wallet', t('no_earnings'))}
     </div>${tabbar('artisan', 'pro/earnings')}</div>` };
 }
 
@@ -241,7 +256,8 @@ export function proProfile() {
   const days = [t('d_mon'), t('d_tue'), t('d_wed'), t('d_thu'), t('d_fri'), t('d_sat'), t('d_sun')];
   return { html: `<div class="screen">${topbar(t('tab_profile'), '', '')}
     <div class="scroll tight">
-      <div class="card row">${avatar(u, 'lg')}<div class="grow"><h2 style="font-size:20px">${esc(fullName(u))}</h2><div class="small muted">${a.trades.map(catName).join(' · ')}</div><span class="badge" style="margin-top:4px">${icon('shield', 13)} ${t('cni_verified')}</span></div></div>
+      <div class="card row"><label class="photo-pick" title="${t('change_photo')}">${avatar(u, 'lg')}<span class="photo-edit">${icon('camera', 14)}</span><input type="file" accept="image/*" data-pro-photo hidden></label><div class="grow"><h2 style="font-size:20px">${esc(fullName(u))}</h2><div class="small muted">${a.trades.map(catName).join(' · ')}</div><span class="badge" style="margin-top:4px">${icon('shield', 13)} ${t('cni_verified')}</span></div></div>
+      <div class="card"><div class="row between"><b>${t('radius')}</b><b>${a.radiusKm || 15} km</b></div><div class="chips">${[5, 10, 15, 25, 40].map(k => `<button class="chip ${(a.radiusKm || 15) === k ? 'on' : ''}" data-act="pro-radius" data-v="${k}">${k} km</button>`).join('')}</div><p class="xs muted">${t('radius_help')}</p></div>
       <div class="card"><div class="row between"><b>${t('zones')}</b></div><div class="chips">${ZONES.map(z => `<button class="chip ${a.zones.includes(z) ? 'on' : ''}" data-act="pro-zone" data-v="${esc(z)}">${esc(z)}</button>`).join('')}</div></div>
       <div class="card"><b>${t('pro_s3')}</b><div class="avail">
         <span></span><span class="h">${t('morning')}</span><span class="h">${t('afternoon')}</span><span class="h">${t('evening')}</span>
@@ -250,8 +266,15 @@ export function proProfile() {
       <div class="card row"><div class="grow"><b>${t('accept_urgent')}</b><p class="small muted">${t('accept_urgent_help')}</p></div><button class="switch ${a.urgent ? 'on' : ''}" data-act="pro-urgent" role="switch" aria-checked="${a.urgent}" aria-label="${t('accept_urgent')}"></button></div>
       <a class="list-item" href="#/pro/services">${icon('briefcase', 22, 'style="color:var(--g)"')}<b class="grow">${t('my_services')}</b>${icon('next', 18, 'class="flip"')}</a>
       <button class="list-item" data-act="lang" style="width:100%;text-align:start">${icon('globe', 22, 'style="color:var(--g)"')}<b class="grow">${t('language')}</b>${icon('next', 18, 'class="flip"')}</button>
+      <button class="list-item" data-act="set-password" style="width:100%;text-align:start">${icon('lock', 22, 'style="color:var(--g)"')}<b class="grow">${t('set_password')}</b>${icon('next', 18, 'class="flip"')}</button>
       <button class="btn ghost block" data-act="logout">${icon('logout', 18)} ${t('logout')}</button>
-    </div>${tabbar('artisan', 'pro/profile')}</div>` };
+    </div>${tabbar('artisan', 'pro/profile')}</div>`,
+  after(root) {
+    root.querySelector('[data-pro-photo]')?.addEventListener('change', async e => {
+      const f = e.target.files?.[0]; if (!f) return;
+      try { u.photo = await readImage(f, 400); save(); toast(t('photo_saved')); } catch { toast(t('photo_error')); }
+    });
+  } };
 }
 
 export const actions = {
@@ -286,6 +309,23 @@ export const actions = {
     save();
   },
   arrived(el) { const r = request(el.dataset.id); setStatus(r, 'arrived'); addMessage(r.id, r.artisanId, r.clientId, t('arrived_msg')); save(); },
+  'start-work'(el) { const r = request(el.dataset.id); setStatus(r, 'working'); addMessage(r.id, r.artisanId, r.clientId, t('start_work_msg')); save(); },
+  'adjust-quote'(el) { const r = request(el.dataset.id); r._adjust = true; rerender(); },
+  'adjust-cancel'(el) { const r = request(el.dataset.id); delete r._adjust; rerender(); },
+  'send-revised'(el, e, root) {
+    const form = root.querySelector('form[data-form="quote"]');
+    if (!form.reportValidity()) return;
+    const fd = new FormData(form); const r = request(el.dataset.id);
+    const original = { ...r.quote }; delete original.revised; delete original.original;
+    r.quote = { diagnosis: String(fd.get('diagnosis')).trim(), labor: Number(fd.get('labor')) || 0, parts: Number(fd.get('parts')) || 0, duration: String(fd.get('duration') || '—'), revised: true, original };
+    delete r._adjust;
+    setStatus(r, 'quote'); addMessage(r.id, r.artisanId, r.clientId, t('revised_sent_msg', { amount: money(quoteTotal(r.quote)) }), 'quote');
+    save(); toast(t('quote_sent'));
+  },
+  'pro-radius'(el) { const a = A(); a.radiusKm = Number(el.dataset.v); save(); },
+  'set-password'() {
+    sheet(`<h2 style="font-size:20px">${t('set_password')}</h2><p class="small muted">${t('set_password_help')}</p><form class="col gap16" data-form="password"><label class="field"><span>${t('new_password')}</span><input class="input" type="password" name="password" minlength="8" autocomplete="new-password" required></label><button class="btn">${t('save')}</button></form>`);
+  },
   'send-quote'(el, e, root) {
     const form = root.querySelector('form[data-form="quote"]');
     if (!form.reportValidity()) return;
@@ -312,4 +352,9 @@ export const forms = {
     (a.services ||= []).push(s); S = null; form.reset(); save(); toast(t('service_published'));
   },
   quote() {},
+  async password(fd) {
+    const err = await setPassword(String(fd.get('password') || ''));
+    if (err) return toast(t('password_error'));
+    close(); toast(t('password_saved'));
+  },
 };

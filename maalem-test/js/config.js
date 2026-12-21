@@ -8,3 +8,7 @@
 // Codes du projet Supabase (publics, sans danger). Ne jamais mettre la clé « service_role » ou « secret ».
 export const SUPABASE_URL = 'https://ehkckaombjdjfsjuhqup.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_4TMtofhQz8qR73hfXc0avg_0qcnd6Az';
+
+// Vérification d'identité automatique par IA (Didit). Passez à true quand les fonctions
+// kyc-start et kyc-check sont installées dans Supabase (voir GUIDE-MISE-A-JOUR-2.md).
+export const KYC_ENABLED = false;

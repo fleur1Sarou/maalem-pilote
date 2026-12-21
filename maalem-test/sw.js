@@ -1,5 +1,5 @@
 // Garde l'application disponible hors ligne (cache des fichiers de l'app)
-const CACHE = 'maalem-v2';
+const CACHE = 'maalem-v3';
 const FILES = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png',
   './js/app.js', './js/i18n.js', './js/store.js', './js/router.js', './js/ui.js', './js/util.js', './js/icons.js', './js/map.js', './js/logo.js',

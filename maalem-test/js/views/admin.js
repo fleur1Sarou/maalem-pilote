@@ -2,12 +2,26 @@
 import { t } from '../i18n.js';
 import { icon } from '../icons.js';
 import { esc, money, toast, now } from '../util.js';
-import { db, save, user, artisan, fullName, shortName, quoteTotal, deleteUser, category, removeAd, newId, COMMISSION, BLOCK_LIMIT, DEPOSIT, DIAG_FEE } from '../store.js';
+import { db, save, user, artisan, fullName, shortName, quoteTotal, deleteUser, category, removeAd, newId, COMMISSION, BLOCK_LIMIT, DEPOSIT, callFunction, reloadAll, KYC_ENABLED } from '../store.js';
 import { EVENTS, evName, setPreview, playEffect, previewId } from '../events.js';
 import { readImage } from '../util.js';
 import { brand, catName, statusBadge, problemName, sheet, close, fmtDate, langBtn, logo } from '../ui.js';
 import { go, query, rerender } from '../router.js';
 
+// Résultat de la vérification d'identité par IA (Didit)
+function kycBadge(a) {
+  const s = a.cni?.kycStatus;
+  if (!s) return `<span class="badge gray">${t('kyc_none')}</span>`;
+  const cls = s === 'Approved' ? '' : s === 'Declined' ? 'red' : 'amber';
+  return `<span class="badge ${cls}">${esc(t('kycs_' + s.toLowerCase().replace(/\s+/g, '_')) || s)}</span>`;
+}
+function kycDetails(a) {
+  const k = a.cni?.kyc; if (!k) return '';
+  const row = (l, v) => v == null || v === '' ? '' : `<div class="kv xs"><span>${l}</span><span>${esc(String(v))}</span></div>`;
+  return row(t('kyc_name_read'), [k.first_name, k.last_name].filter(Boolean).join(' ')) + row(t('kyc_doc_read'), k.document_number)
+    + row(t('kyc_face'), k.face_match_status ? `${k.face_match_status}${k.face_match_score != null ? ' · ' + Math.round(k.face_match_score) + ' %' : ''}` : null)
+    + row(t('kyc_live'), k.liveness_status) + row(t('kyc_date'), k.checked_at ? k.checked_at.slice(0, 16).replace('T', ' ') : null);
+}
 const ago = at => {
   const m = Math.round((now() - at) / 60000);
   if (m < 60) return t('min_ago', { n: Math.max(1, m) });
@@ -66,7 +80,7 @@ function aiBadges(a) {
 }
 function prosTable(list) {
   return `<div class="table-wrap"><table><thead><tr><th>${t('artisan')}</th><th>${t('trade')}</th><th>${t('ai_check')}</th><th>${t('received')}</th><th>${t('decision')}</th></tr></thead><tbody>
-    ${list.map(a => { const u = user(a.userId); return `<tr><td><b>${esc(fullName(u))}</b><br><span class="xs muted">${esc(a.zones[0] || '')}, ${esc(u.city || '')}</span></td><td>${a.trades.map(catName).join(', ')}</td><td>${aiBadges(a)}</td><td class="muted">${ago(a.createdAt)}</td>
+    ${list.map(a => { const u = user(a.userId); return `<tr><td><b>${esc(fullName(u))}</b><br><span class="xs muted">${esc(a.zones[0] || '')}, ${esc(u.city || '')}</span></td><td>${a.trades.map(catName).join(', ')}</td><td>${KYC_ENABLED ? kycBadge(a) : aiBadges(a)}</td><td class="muted">${ago(a.createdAt)}</td>
       <td><div class="row" style="gap:6px"><button class="btn sm ghost" data-act="view-file" data-id="${a.userId}">${t('see_file')}</button>${a.status === 'pending' ? `<button class="btn sm" data-act="approve" data-id="${a.userId}">${t('validate')}</button>` : statusPro(a)}</div></td></tr>`; }).join('')}
   </tbody></table></div>`;
 }
@@ -99,7 +113,7 @@ function settings() {
   return `<h1 style="font-size:28px">${t('adm_settings')}</h1>
     <div class="card" style="max-width:640px"><b>${t('export_title')}</b><p class="small muted">${t('export_help')}</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="export" data-v="requests">${t('export_requests')}</button><button class="btn sm ghost" data-act="export" data-v="users">${t('export_users')}</button><button class="btn sm ghost" data-act="export" data-v="reviews">${t('export_reviews')}</button></div></div>
-    <div class="card" style="max-width:640px"><b>${t('fees')}</b><div class="kv"><span>${t('commission_each')}</span><span>${Math.round(COMMISSION * 100)} %</span></div><div class="kv"><span>${t('deposit')}</span><span>${Math.round(DEPOSIT * 100)} %</span></div><div class="kv"><span>${t('diag_fee')}</span><span>${DIAG_FEE} MAD</span></div><div class="kv"><span>${t('block_limit')}</span><span>${BLOCK_LIMIT} MAD</span></div></div>
+    <div class="card" style="max-width:640px"><b>${t('fees')}</b><div class="kv"><span>${t('commission_each')}</span><span>${Math.round(COMMISSION * 100)} %</span></div><div class="kv"><span>${t('deposit')}</span><span>${Math.round(DEPOSIT * 100)} %</span></div><div class="kv"><span>${t('diag_fee')}</span><span>${t('free')}</span></div><div class="kv"><span>${t('kyc_title')}</span><span>${KYC_ENABLED ? t('on') : t('off')}</span></div><div class="kv"><span>${t('block_limit')}</span><span>${BLOCK_LIMIT} MAD</span></div></div>
     <div class="card" style="max-width:640px"><b>${t('events_title')}</b><p class="small muted">${t('events_help')}</p>
       <div class="chips">${EVENTS.map(e => `<button class="chip ${previewId() === e.id ? 'on' : ''}" data-act="preview-event" data-v="${e.id}">${esc(evName(e))}</button>`).join('')}</div>
       ${previewId() ? `<button class="btn sm ghost" data-act="preview-event" data-v="" style="align-self:flex-start">${t('events_stop')}</button>` : ''}</div>
@@ -157,12 +171,20 @@ export const actions = {
     if (!a.cni) a.cni = { number: '—', expiry: '—' };
     sheet(`<div class="row between"><h2 style="font-size:20px">${esc(fullName(u))}</h2>${statusPro(a)}</div>
       <div class="small muted">${a.trades.map(catName).join(', ')} · ${a.zones.map(esc).join(', ')} · +212 ${esc(u.phone)}</div>
-      <div class="card" style="gap:6px"><div class="kv"><span>${t('cni_number')}</span><b>${esc(a.cni.number)}</b></div><div class="kv"><span>${t('cni_expiry')}</span><span>${esc(a.cni.expiry)}</span></div><div class="kv"><span>${t('ai_check')}</span><span>${aiBadges(a)}</span></div></div>
-      <div class="grid2">${img(a.cni.recto, t('recto'))}${img(a.cni.verso, t('verso'))}${img(a.cni.selfie, t('selfie'))}</div>
+      <div class="card" style="gap:6px"><div class="kv"><span>${t('cni_number')}</span><b>${esc(a.cni.number)}</b></div><div class="kv"><span>${t('cni_expiry')}</span><span>${esc(a.cni.expiry)}</span></div><div class="kv"><span>${t('ai_check')}</span><span>${kycBadge(a)}</span></div>${kycDetails(a)}</div>
+      ${KYC_ENABLED ? `<button class="btn sm ghost" data-act="kyc-recheck" data-id="${a.userId}" style="align-self:flex-start">${icon('shield', 16)} ${t('kyc_recheck')}</button>` : ''}
+      <div class="grid2">${img(u.photo, t('profile_photo'))}${img(a.cni.recto, t('recto'))}${img(a.cni.verso, t('verso'))}${img(a.cni.selfie, t('selfie'))}</div>
       ${a.bio ? `<p class="small">${esc(a.bio)}</p>` : ''}
       <div class="row" style="gap:8px">${a.status !== 'approved' ? `<button class="btn" style="flex:1" data-act="approve" data-id="${a.userId}">${t('validate')}</button>` : `<button class="btn ghost" style="flex:1" data-act="suspend" data-id="${a.userId}">${t('suspend')}</button>`}
       ${a.status === 'pending' ? `<button class="btn red" style="flex:1" data-act="reject" data-id="${a.userId}">${t('refuse')}</button>` : ''}</div>
       <button class="link small" data-act="del-user" data-id="${a.userId}" style="color:var(--red);align-self:flex-start">${t('delete_account')}</button>`);
+  },
+  async 'kyc-recheck'(el) {
+    el.disabled = true;
+    const r = await callFunction('kyc-check', { uid: el.dataset.id });
+    el.disabled = false;
+    if (r.error) return toast(r.error === 'not_configured' ? t('kyc_not_ready') : t('kyc_error'), 5000);
+    await reloadAll(); close(); toast(t('kyc_status_is', { s: r.status })); rerender();
   },
   approve(el) { const a = artisan(el.dataset.id); a.status = 'approved'; a.online = true; save(); close(); toast(t('pro_validated')); },
   reject(el) {

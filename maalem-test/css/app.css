@@ -296,3 +296,12 @@ tr:last-child td{border-bottom:0}
 /* Animation plein écran des fêtes */
 .fx-canvas{position:fixed;inset:0;z-index:950;pointer-events:none}
 input[name=color]:checked + .chip{box-shadow:0 0 0 3px #fff,0 0 0 5px var(--ink)}
+
+/* ---------- Mise à jour n° 2 ---------- */
+.av { background-size: cover; background-position: center; }
+.otp-one { font-size: 28px; letter-spacing: .35em; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.photo-pick { position: relative; cursor: pointer; flex: none; }
+.photo-edit { position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px; border-radius: 50%; background: var(--g); color: #fff; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; }
+.photo-pick-big .av.lg { color: var(--g); background-color: var(--g-soft); }
+#pickmap, #catmap { z-index: 0; }
+.map-wrap .leaflet-container { font: inherit; }

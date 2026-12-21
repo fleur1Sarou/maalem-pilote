@@ -2,10 +2,12 @@
 // Les écrans lisent et modifient l'objet `db` ; `save()` envoie les changements à la base,
 // et les changements faits par les autres arrivent en direct (temps réel).
 import { getClient } from './backend.js';
+import { KYC_ENABLED } from './config.js';
+export { KYC_ENABLED };
 import { km } from './util.js';
 
 export const HOME = [33.5862, -7.6326]; // Maârif, Casablanca (position par défaut)
-export const DIAG_FEE = 100;
+export const DIAG_FEE = 0; // plus de frais de diagnostic : le devis est fait avant le déplacement
 export const COMMISSION = 0.10; // 10 % sur chaque prestation
 export const DEPOSIT = 0.30;
 export const BLOCK_LIMIT = 500;
@@ -27,7 +29,19 @@ export const ZONE_POS = {
   'Oulfa': [33.5560, -7.6800], 'Bernoussi': [33.6080, -7.5000], 'Centre-ville': [33.5950, -7.6190], 'Hay Mohammadi': [33.5960, -7.5650],
 };
 export const ZONES = Object.keys(ZONE_POS);
-export const SLOTS = ['today_14', 'today_17', 'tomorrow_9', 'tomorrow_11', 'tomorrow_15', 'asap'];
+export const PERIODS = [[8, 12], [14, 18], [18, 21]]; // matin, après-midi, soir
+// Créneau = 'AAAA-MM-JJ|0..2' ou 'asap'
+export const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function nextDays(n = 7) { const out = []; const d = new Date(); for (let i = 0; i < n; i++) { const x = new Date(d); x.setDate(d.getDate() + i); out.push(x); } return out; }
+export function slotFits(avail, urgent, slot) {
+  if (!slot) return true;
+  if (slot === 'asap') return urgent !== false;
+  const m = /^(\d{4}-\d{2}-\d{2})\|([0-2])$/.exec(slot);
+  if (!m) return true;
+  const [y, mo, da] = m[1].split('-').map(Number);
+  const dow = (new Date(y, mo - 1, da).getDay() + 6) % 7;
+  return !avail || !!(avail[dow] && avail[dow][Number(m[2])]);
+}
 
 // ---------- Cache local ----------
 const PREFS = 'maalem-prefs';
@@ -53,22 +67,22 @@ const pos = (lat, lng) => (lat != null && lng != null ? [lat, lng] : null);
 const M = {
   profiles: {
     pk: 'id',
-    from: r => ({ id: r.id, role: r.role, email: r.email || '', phone: r.phone, firstName: r.first_name, lastName: r.last_name || '', email: r.email || '', city: r.city || '', quarter: r.quarter || '', address: r.address || '', hint: r.hint || '', pos: pos(r.lat, r.lng), createdAt: ms(r.created_at) }),
-    to: u => ({ id: u.id, role: u.role, email: u.email || null, phone: u.phone, first_name: u.firstName, last_name: u.lastName || null, city: u.city || null, quarter: u.quarter || null, address: u.address || null, hint: u.hint || null, lat: u.pos?.[0] ?? null, lng: u.pos?.[1] ?? null }),
+    from: r => ({ id: r.id, role: r.role, email: r.email || '', photo: r.photo || null, phone: r.phone, firstName: r.first_name, lastName: r.last_name || '', email: r.email || '', city: r.city || '', quarter: r.quarter || '', address: r.address || '', hint: r.hint || '', pos: pos(r.lat, r.lng), createdAt: ms(r.created_at) }),
+    to: u => ({ id: u.id, role: u.role, email: u.email || null, photo: u.photo || null, phone: u.phone, first_name: u.firstName, last_name: u.lastName || null, city: u.city || null, quarter: u.quarter || null, address: u.address || null, hint: u.hint || null, lat: u.pos?.[0] ?? null, lng: u.pos?.[1] ?? null }),
     list: () => db.users,
     mine: u => u.id === db.uid,
   },
   artisans: {
     pk: 'user_id',
-    from: r => ({ userId: r.user_id, status: r.status, trades: r.trades || [], zones: r.zones || [], experience: r.experience, bio: r.bio || '', online: r.online, urgent: r.urgent, pos: pos(r.lat, r.lng), avail: r.avail || [[1, 1, 0], [1, 1, 0], [1, 1, 0], [1, 1, 0], [1, 1, 0], [1, 1, 0], [0, 0, 0]], works: r.works || [], rejectReason: r.reject_reason, commissionSettled: r.commission_settled || 0, createdAt: ms(r.created_at), services: [], cni: null }),
-    to: a => ({ user_id: a.userId, status: a.status, trades: a.trades, zones: a.zones, experience: a.experience || null, bio: a.bio || null, online: !!a.online, urgent: !!a.urgent, lat: a.pos?.[0] ?? null, lng: a.pos?.[1] ?? null, avail: a.avail, works: a.works || [], reject_reason: a.rejectReason || null, commission_settled: a.commissionSettled || 0 }),
+    from: r => ({ userId: r.user_id, status: r.status, trades: r.trades || [], zones: r.zones || [], experience: r.experience, bio: r.bio || '', online: r.online, urgent: r.urgent, pos: pos(r.lat, r.lng), avail: r.avail || [[1, 1, 0], [1, 1, 0], [1, 1, 0], [1, 1, 0], [1, 1, 0], [1, 1, 0], [0, 0, 0]], works: r.works || [], rejectReason: r.reject_reason, commissionSettled: r.commission_settled || 0, radiusKm: r.radius_km || 15, createdAt: ms(r.created_at), services: [], cni: null }),
+    to: a => ({ user_id: a.userId, status: a.status, trades: a.trades, zones: a.zones, experience: a.experience || null, bio: a.bio || null, online: !!a.online, urgent: !!a.urgent, lat: a.pos?.[0] ?? null, lng: a.pos?.[1] ?? null, avail: a.avail, works: a.works || [], reject_reason: a.rejectReason || null, commission_settled: a.commissionSettled || 0, radius_km: a.radiusKm || 15 }),
     list: () => db.artisans,
     mine: a => a.userId === db.uid || isAdmin(),
   },
   artisan_private: {
     pk: 'user_id',
     to: a => ({ user_id: a.userId, cni_number: a.cni.number, cni_expiry: a.cni.expiry, cni_front: a.cni.recto, cni_back: a.cni.verso, selfie: a.cni.selfie }),
-    list: () => db.artisans.filter(a => a.cni && a.userId === db.uid),
+    list: () => db.artisans.filter(a => a.cni && a.cni.number != null && a.userId === db.uid),
     mine: () => true,
   },
   services: {
@@ -189,13 +203,13 @@ const loaders = {
     for (const a of list) {
       a.services = services.filter(s => s.artisan_id === a.userId).map(s => ({ id: s.id, artisanId: s.artisan_id, title: s.title, desc: s.description || '', price: s.price, photo: s.photo }));
       const p = priv.find(x => x.user_id === a.userId);
-      if (p) a.cni = { number: p.cni_number, expiry: p.cni_expiry, recto: p.cni_front, verso: p.cni_back, selfie: p.selfie };
+      if (p) a.cni = { number: p.cni_number, expiry: p.cni_expiry, recto: p.cni_front, verso: p.cni_back, selfie: p.selfie, kycStatus: p.kyc_status, kyc: p.kyc_result };
     }
     db.artisans = list;
     for (const a of list) {
       remember('artisans', a);
       a.services.forEach(s => remember('services', s));
-      if (a.cni) remember('artisan_private', a);
+      if (a.cni && a.cni.number != null) remember('artisan_private', a);
     }
   },
   async requests() {
@@ -248,7 +262,8 @@ function computeStats() {
       if (r.artisanId !== a.userId) continue;
       const end = [...r.timeline].reverse().find(e => e.s === 'closed' || e.s === 'refused');
       if (!end) continue;
-      const total = r.status === 'refused' ? DIAG_FEE : quoteTotal(r.quote);
+      if (r.status === 'refused') continue;
+      const total = quoteTotal(r.quote);
       const gain = Math.round(total * (1 - COMMISSION)) + (r.review?.tip || 0);
       if (end.at >= startDay.getTime()) today += gain;
       if (end.at >= startWeek.getTime()) week += gain;
@@ -321,6 +336,29 @@ export async function verifyEmailCode(email, token) {
   return null;
 }
 export const authEmail = () => db.email || '';
+export async function signInPassword(email, password) {
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) return error;
+  db.uid = data.user.id; db.email = data.user.email;
+  await reloadAll(); subscribe();
+  return null;
+}
+export async function setPassword(password) {
+  const { error } = await sb.auth.updateUser({ password });
+  return error || null;
+}
+// Appel d'une fonction serveur Supabase (vérification d'identité)
+export async function callFunction(name, body = {}) {
+  try {
+    const { data, error } = await sb.functions.invoke(name, { body });
+    if (error) {
+      let detail = null;
+      try { detail = await error.context?.json?.(); } catch {}
+      return { error: detail?.error || error.message || 'error' };
+    }
+    return data || {};
+  } catch (e) { return { error: String(e) }; }
+}
 export async function logout() {
   await queue;
   if (channel) sb.removeChannel?.(channel);
@@ -373,6 +411,13 @@ export function artisansFor(cat, from = HOME) {
     .filter(a => a.status === 'approved' && (!cat || a.trades.includes(cat)))
     .map(a => ({ ...a, dist: km(from, posOfArtisan(a)) }))
     .sort((x, y) => (y.online - x.online) || (x.dist - y.dist));
+}
+// Artisans qui correspondent : métier, en ligne, distance (rayon), disponibilité au créneau
+export function matchingArtisans(cat, pos, slot) {
+  return db.artisans.filter(a => a.status === 'approved' && a.online && a.trades.includes(cat)
+    && km(pos || HOME, posOfArtisan(a)) <= (a.radiusKm || 15) && slotFits(a.avail, a.urgent, slot))
+    .map(a => ({ ...a, dist: km(pos || HOME, posOfArtisan(a)) }))
+    .sort((x, y) => (y.rating - x.rating) || (x.dist - y.dist));
 }
 export function reviewsOf(id) { return db.reviews.filter(r => r.artisanId === id).sort((a, b) => b.at - a.at); }
 export function messagesOf(reqId) { return db.messages.filter(m => m.req === reqId); }

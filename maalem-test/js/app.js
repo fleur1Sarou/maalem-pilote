@@ -114,6 +114,14 @@ function setupScreen() {
   }
   onChange(() => { syncGps(); rerender(); });
   syncGps();
+  // Retour de la vérification d'identité (Didit renvoie vers /?kyc=done&...)
+  const back = new URLSearchParams(location.search);
+  if ((back.get('kyc') || '').startsWith('done') || back.has('verificationSessionId')) {
+    history.replaceState(null, '', location.pathname + '#/pro/pending');
+    start();
+    if (db.uid) auth.kycCheck(true);
+    return;
+  }
   start();
 })();
 

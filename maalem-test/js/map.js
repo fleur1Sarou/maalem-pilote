@@ -124,3 +124,46 @@ function svgMap(el, o) {
     destroy() { window.removeEventListener('resize', layout); },
   };
 }
+
+// ---------- Carte pour choisir l'adresse (toucher la carte ou glisser l'épingle) ----------
+let extra = [];
+export function destroyExtraMaps() { extra.forEach(m => { try { m.remove(); } catch {} }); extra = []; }
+const tileLayer = L => L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' });
+
+export function pickMap(el, pos, onChange) {
+  if (!el) return null;
+  if (!window.L) { el.innerHTML = staticPin(); return null; }
+  const L = window.L;
+  const map = L.map(el, { zoomControl: false, attributionControl: true }).setView(pos, 15);
+  tileLayer(L).addTo(map);
+  const pin = L.marker(pos, { draggable: true, icon: L.divIcon({ html: homeIcon(), iconSize: [34, 34], iconAnchor: [17, 17], className: '' }) }).addTo(map);
+  const move = p => { pin.setLatLng(p); onChange?.([p.lat ?? p[0], p.lng ?? p[1]]); };
+  pin.on('dragend', () => { const p = pin.getLatLng(); onChange?.([p.lat, p.lng]); });
+  map.on('click', e => move(e.latlng));
+  setTimeout(() => map.invalidateSize(), 80);
+  extra.push(map);
+  return { setPos(p) { pin.setLatLng(p); map.setView(p, 16); }, map };
+}
+
+// ---------- Carte des maalems autour du client ----------
+export function markersMap(el, center, points) {
+  if (!el) return null;
+  if (!window.L) { el.innerHTML = staticPin(); return null; }
+  const L = window.L;
+  const map = L.map(el, { zoomControl: false, scrollWheelZoom: false });
+  tileLayer(L).addTo(map);
+  L.marker(center, { icon: L.divIcon({ html: homeIcon(), iconSize: [34, 34], iconAnchor: [17, 17], className: '' }) }).addTo(map);
+  const all = [center];
+  for (const p of points) {
+    const m = L.marker(p.pos, { icon: L.divIcon({ html: `<div class="pin-art" style="width:36px;height:36px;font-size:12px;${p.photo ? `background:url('${p.photo}') center/cover;color:transparent` : ''}">${p.label}</div>`, iconSize: [36, 36], iconAnchor: [18, 18], className: '' }) }).addTo(map);
+    if (p.href) m.on('click', () => { location.hash = p.href; });
+    all.push(p.pos);
+  }
+  if (all.length > 1) map.fitBounds(L.latLngBounds(all), { padding: [40, 40], maxZoom: 15 }); else map.setView(center, 14);
+  setTimeout(() => map.invalidateSize(), 80);
+  extra.push(map);
+  return map;
+}
+function staticPin() {
+  return `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#ECEAE2;color:var(--muted);font-size:13px;text-align:center;padding:16px">${homeIcon()}</div>`;
+}
