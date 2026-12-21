@@ -31,7 +31,7 @@ const K = {
   welcome_p2: ['Le prix est connu avant les travaux', 'You know the price before any work', 'كتعرف الثمن قبل الخدمة'],
   welcome_p3: ['Suivez son arrivée en direct sur la carte', 'Follow their arrival live on the map', 'تبّع وصولو مباشرة فالخريطة'],
   i_need_artisan: ['J\'ai besoin d\'un artisan', 'I need a tradesperson', 'خاصني معلم'], i_am_artisan: ['Je suis artisan (maalem)', 'I am a tradesperson', 'أنا معلم'],
-  login_title: ['Connexion', 'Sign in', 'الدخول'], login_sub: ['Un code par SMS, sans mot de passe.', 'A code by text message, no password.', 'كود فـ SMS، بلا كلمة السر.'],
+  login_title: ['Connexion', 'Sign in', 'الدخول'], login_sub: ['Avec un code reçu par e-mail, ou votre mot de passe.', 'With a code sent by email, or your password.', 'بكود فالإيميل ولا بكلمة السر ديالك.'],
   i_am: ['Je suis', 'I am', 'أنا'], role_client: ['Client', 'Customer', 'كليان'], role_artisan: ['Maalem (artisan)', 'Tradesperson', 'معلم'],
   phone: ['Numéro de téléphone', 'Phone number', 'رقم التيليفون'], phone_help: ['Vous recevrez un code de vérification par SMS.', 'You will receive a verification code by text.', 'غادي يوصلك كود فـ SMS.'],
   phone_invalid: ['Numéro marocain invalide (ex. 6 12 34 56 78).', 'Invalid Moroccan number (e.g. 6 12 34 56 78).', 'الرقم ماشي صحيح (مثلا 6 12 34 56 78).'],
@@ -280,7 +280,7 @@ const K = {
   retry: ['Réessayer', 'Retry', 'عاود'],
 
   email: ['Adresse e-mail', 'Email address', 'الإيميل'],
-  email_help: ['Vous recevrez un code à 6 chiffres par e-mail. Pas de mot de passe.', 'You will receive a 6-digit code by email. No password.', 'غادي يوصلك كود ديال 6 أرقام فالإيميل. بلا كلمة السر.'],
+  email_help: ['Vous recevrez un code à 6 chiffres par e-mail.', 'You will receive a 6-digit code by email.', 'غادي يوصلك كود ديال 6 أرقام فالإيميل.'],
   email_invalid: ['Adresse e-mail invalide.', 'Invalid email address.', 'الإيميل ماشي صحيح.'],
   sending: ['Envoi…', 'Sending…', 'كنصيفطو…'],
   otp_sent_email: ['Code envoyé à {email}.', 'Code sent to {email}.', 'الكود تصيفط لـ {email}.'],
