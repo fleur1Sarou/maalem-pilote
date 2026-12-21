@@ -10,6 +10,7 @@ import * as auth from './views/auth.js';
 import * as client from './views/client.js';
 import * as pro from './views/pro.js';
 import { admin, actions as adminActions, forms as adminForms } from './views/admin.js';
+import { sharedActions, sharedForms } from './views/shared.js';
 import { terms } from './views/terms.js';
 
 applyLang();
@@ -51,6 +52,7 @@ register(auth.actions, auth.forms);
 register(client.actions, client.forms);
 register(pro.actions, pro.forms);
 register(adminActions, adminForms);
+register(sharedActions, sharedForms);
 register({
   lang: () => pickLang(),
   'set-lang'(el) { db.lang = el.dataset.v; savePrefs(); applyLang(); close(); rerender(); },

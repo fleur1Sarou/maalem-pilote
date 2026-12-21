@@ -5,10 +5,11 @@ import { esc, money, toast, readImage, uid, now } from '../util.js';
 import {
   db, save, me, user, artisan, request, shortName, fullName, category, ZONES, CATEGORIES,
   setStatus, addMessage, makeQuote, quoteTotal, livePos, etaMin, unreadFor, COMMISSION, BLOCK_LIMIT,
-  acceptRequest, declineRequest, removeService, newId, posOfArtisan, zonePos, slotFits, setPassword,
+  acceptRequest, declineRequest, removeService, newId, posOfArtisan, zonePos, slotFits, setPassword, notifyEvent,
 } from '../store.js';
 import { topbar, tabbar, avatar, catName, catIcon, problemName, slotName, statusBadge, timeline, empty, sheet, close, langBtn, fmtDate, fmtTime } from '../ui.js';
 import { mountMap } from '../map.js';
+import { helpCard, cashNote, askCancel, surveyCard } from './shared.js';
 import { go, rerender, query } from '../router.js';
 
 const A = () => artisan(db.session.userId);
@@ -119,15 +120,16 @@ export function mission({ id }) {
     case 'assigned':
       if (c.catering) { block = quoteForm(r, true); action = `<button class="btn" data-act="send-quote" data-id="${r.id}">${t('confirm_booking')}</button>`; }
       else {
-        block = `<div class="card amber small row top">${icon('chat', 18)}<span>${t('remote_diag_help')}</span></div>${quoteForm(r)}`;
+        block = `<div class="card amber small row top">${icon('chat', 18)}<span>${t('remote_diag_help')}</span></div>${quoteForm(r)}<button class="link small" data-act="pro-cancel" data-id="${r.id}" style="align-self:flex-start;color:var(--red)">${t('pro_cancel_btn')}</button>`;
         action = `<a class="btn ghost" href="#/chat/${r.id}">${icon('chat', 18)} ${t('message')}</a><button class="btn" data-act="send-quote" data-id="${r.id}">${t('send_quote')}</button>`;
       }
       break;
     case 'quote':
-      block = `<div class="card soft center small" style="padding:18px">${icon('clock', 26)}<b>${r.quote?.revised ? t('waiting_revised_answer') : t('waiting_client_answer')}</b><span>${t('quote_total')} : ${money(quoteTotal(r.quote))}</span>${r.quote?.revised ? '' : `<span class="xs">${t('dont_move_yet')}</span>`}</div>`;
+      block = `${r.quote?.revised ? '' : `<button class="link small" data-act="pro-cancel" data-id="${r.id}" style="align-self:flex-start;color:var(--red)">${t('pro_cancel_btn')}</button>`}<div class="card soft center small" style="padding:18px">${icon('clock', 26)}<b>${r.quote?.revised ? t('waiting_revised_answer') : t('waiting_client_answer')}</b><span>${t('quote_total')} : ${money(quoteTotal(r.quote))}</span>${r.quote?.revised ? '' : `<span class="xs">${t('dont_move_yet')}</span>`}</div>`;
       break;
     case 'confirmed':
-      block = `<div class="card soft small" style="gap:6px"><b>${icon('check', 16)} ${t('both_agreed_pro')}</b><span>${t('deposit_received', { amount: money(r.deposit) })} · ${t('quote_total')} : ${money(quoteTotal(r.quote))}</span></div>`;
+      block = `<div class="card soft small" style="gap:6px"><b>${icon('check', 16)} ${t('both_agreed_pro')}</b><span>${t(r.payMethod === 'cash' ? 'deposit_cash_pro' : 'deposit_received', { amount: money(r.deposit) })} · ${t('quote_total')} : ${money(quoteTotal(r.quote))}</span></div>
+        <button class="link small" data-act="pro-cancel" data-id="${r.id}" style="align-self:flex-start;color:var(--red)">${t('pro_cancel_btn')}</button>`;
       if (c.catering) action = `<button class="btn" data-act="finish" data-id="${r.id}">${t('delivered_btn')}</button>`;
       else action = `<a class="btn ghost" href="${gmaps}" target="_blank" rel="noopener">${icon('nav', 18)} ${t('itinerary')}</a><button class="btn" data-act="on-way" data-id="${r.id}">${t('i_am_on_way')}</button>`;
       break;
@@ -151,13 +153,14 @@ export function mission({ id }) {
     case 'closed': {
       const total = quoteTotal(r.quote);
       block = `<div class="card"><div class="kv"><span>${t('quote_total')}</span><span>${money(total)}</span></div><div class="kv"><span>${t('commission_pct', { pct: Math.round(COMMISSION * 100) })}</span><span>− ${money(total * COMMISSION)}</span></div>${r.review?.tip ? `<div class="kv"><span>${t('tip')}</span><span>+ ${money(r.review.tip)}</span></div>` : ''}<div class="divider"></div><div class="row between"><b>${t('your_gain')}</b><b style="color:var(--g);font-size:20px">${money(total * (1 - COMMISSION) + (r.review?.tip || 0))}</b></div></div>
-        ${r.review ? `<div class="card" style="gap:6px"><div class="row between"><b>${t('client_review')}</b><span class="b" style="color:var(--a)">${'★'.repeat(r.review.stars)}</span></div>${r.review.text ? `<p class="small">« ${esc(r.review.text)} »</p>` : ''}</div>` : ''}`;
+        ${r.review ? `<div class="card" style="gap:6px"><div class="row between"><b>${t('client_review')}</b><span class="b" style="color:var(--a)">${'★'.repeat(r.review.stars)}</span></div>${r.review.text ? `<p class="small">« ${esc(r.review.text)} »</p>` : ''}</div>` : ''}
+        ${surveyCard(r, 'artisan')}`;
       break;
     }
     case 'refused':
-      block = `<div class="card small">${t('pro_quote_refused_free')}</div>`; break;
+      block = `<div class="card small">${t('pro_quote_refused_free')}${r.refuseReason ? `<br><b>${t('reason')} :</b> ${esc(r.refuseReason)}` : ''}</div>`; break;
     case 'cancelled':
-      block = `<div class="card small">${t('pro_cancelled')}</div>`; break;
+      block = `<div class="card small">${t('pro_cancelled')}${r.cancelReason ? `<br><b>${t('reason')} :</b> ${esc(r.cancelReason)}` : ''}</div>`; break;
   }
   let map = null;
   return { html: `<div class="screen">
@@ -175,7 +178,9 @@ export function mission({ id }) {
       <div class="card row">${avatar(cu)}<div class="grow"><b>${esc(shortName(cu))}</b><div class="small muted">${t('client')}</div></div>
         <a class="icon-btn soft" href="tel:+212${cu.phone}" aria-label="${t('call')}">${icon('phone', 20)}</a><a class="icon-btn soft" href="#/chat/${r.id}" aria-label="${t('message')}">${icon('chat', 20)}</a></div>
       ${block}
+      ${r.status === 'done' ? cashNote() : ''}
       <div class="card"><div class="label">${t('progress')}</div>${timeline(r)}</div>
+      ${helpCard(r)}
     </div>
     ${action ? `<div class="footer-cta">${action}</div>` : ''}</div>`,
   after(root) {
@@ -299,14 +304,14 @@ export const actions = {
     if (!ok) { toast(t('already_taken')); return go('pro'); }
     const rr = request(r.id);
     addMessage(r.id, db.uid, r.clientId, t('accepted_msg', { name: me().firstName }));
-    save(true);
+    save(true).then(() => notifyEvent('assigned', r.id));
     toast(t('request_accepted')); go('pro/mission/' + rr.id);
   },
   async decline(el) { const r = request(el.dataset.id); go('pro'); await declineRequest(r); },
   'on-way'(el) {
     const r = request(el.dataset.id); setStatus(r, 'enroute'); r.enrouteAt = Date.now();
     addMessage(r.id, r.artisanId, r.clientId, t('on_way_msg', { min: Math.max(3, Math.round((r.distance || 1) * 4)) }));
-    save();
+    save().then(() => notifyEvent('on_way', r.id));
   },
   arrived(el) { const r = request(el.dataset.id); setStatus(r, 'arrived'); addMessage(r.id, r.artisanId, r.clientId, t('arrived_msg')); save(); },
   'start-work'(el) { const r = request(el.dataset.id); setStatus(r, 'working'); addMessage(r.id, r.artisanId, r.clientId, t('start_work_msg')); save(); },
@@ -320,7 +325,7 @@ export const actions = {
     r.quote = { diagnosis: String(fd.get('diagnosis')).trim(), labor: Number(fd.get('labor')) || 0, parts: Number(fd.get('parts')) || 0, duration: String(fd.get('duration') || '—'), revised: true, original };
     delete r._adjust;
     setStatus(r, 'quote'); addMessage(r.id, r.artisanId, r.clientId, t('revised_sent_msg', { amount: money(quoteTotal(r.quote)) }), 'quote');
-    save(); toast(t('quote_sent'));
+    save().then(() => notifyEvent('quote_revised', r.id)); toast(t('quote_sent'));
   },
   'pro-radius'(el) { const a = A(); a.radiusKm = Number(el.dataset.v); save(); },
   'set-password'() {
@@ -332,12 +337,13 @@ export const actions = {
     const fd = new FormData(form); const r = request(el.dataset.id);
     r.quote = { diagnosis: String(fd.get('diagnosis')).trim(), labor: Number(fd.get('labor')) || 0, parts: Number(fd.get('parts')) || 0, duration: String(fd.get('duration') || '—') };
     setStatus(r, 'quote'); addMessage(r.id, r.artisanId, r.clientId, 'Devis envoyé', 'quote');
-    save(); toast(t('quote_sent'));
+    save().then(() => notifyEvent('quote_sent', r.id)); toast(t('quote_sent'));
   },
   finish(el) {
     const r = request(el.dataset.id); setStatus(r, 'done');
-    addMessage(r.id, r.artisanId, r.clientId, t('done_msg')); save(); toast(t('client_notified'));
+    addMessage(r.id, r.artisanId, r.clientId, t('done_msg')); save().then(() => notifyEvent('done', r.id)); toast(t('client_notified'));
   },
+  'pro-cancel'(el) { askCancel(request(el.dataset.id), 'artisan'); },
   'rm-service'(el) { if (confirm(t('confirm_remove'))) removeService(el.dataset.id); },
   'pro-zone'(el) { const a = A(); const v = el.dataset.v; const i = a.zones.indexOf(v); i < 0 ? a.zones.push(v) : a.zones.length > 1 && a.zones.splice(i, 1); save(); },
   'pro-avail'(el) { const a = A(); const d = a.avail[el.dataset.i]; d[el.dataset.j] = d[el.dataset.j] ? 0 : 1; save(); },

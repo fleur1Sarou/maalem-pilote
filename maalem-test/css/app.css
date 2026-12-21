@@ -305,3 +305,9 @@ input[name=color]:checked + .chip{box-shadow:0 0 0 3px #fff,0 0 0 5px var(--ink)
 .photo-pick-big .av.lg { color: var(--g); background-color: var(--g-soft); }
 #pickmap, #catmap { z-index: 0; }
 .map-wrap .leaflet-container { font: inherit; }
+
+/* ---------- Mise à jour n° 3 ---------- */
+.nps { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; }
+.nps button { border: 1px solid var(--line, #DAD7CE); background: #fff; border-radius: 8px; padding: 8px 0; font: inherit; font-weight: 700; font-size: 13px; color: inherit; cursor: pointer; }
+.nps button.on { background: var(--g); border-color: var(--g); color: #fff; }
+label.radio { cursor: pointer; }

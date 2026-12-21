@@ -1,10 +1,10 @@
 // Garde l'application disponible hors ligne (cache des fichiers de l'app)
-const CACHE = 'maalem-v3';
+const CACHE = 'maalem-v4';
 const FILES = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png',
   './js/app.js', './js/i18n.js', './js/store.js', './js/router.js', './js/ui.js', './js/util.js', './js/icons.js', './js/map.js', './js/logo.js',
   './js/views/auth.js', './js/views/client.js', './js/views/pro.js', './js/views/admin.js', './js/views/terms.js',
-  './js/config.js', './js/backend.js', './js/events.js',
+  './js/config.js', './js/backend.js', './js/events.js', './js/views/shared.js',
 ];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

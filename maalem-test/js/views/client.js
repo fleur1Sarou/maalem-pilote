@@ -3,12 +3,13 @@ import { t, lang } from '../i18n.js';
 import { icon } from '../icons.js';
 import { esc, money, toast, readImage, now, initials } from '../util.js';
 import {
-  db, save, me, user, artisan, request, fullName, shortName, category, CATEGORIES, ZONES, matchingArtisans, nextDays, isoDay, posOfArtisan,
+  db, save, me, user, artisan, request, fullName, shortName, category, CATEGORIES, ZONES, matchingArtisans, nextDays, isoDay, posOfArtisan, notifyEvent,
   artisansFor, reviewsOf, messagesOf, addMessage, setStatus, createRequest, quoteTotal, livePos, etaMin, distanceKm, hasLiveGps, newId, zonePos,
   DEPOSIT, COMMISSION, HOME,
 } from '../store.js';
 import { topbar, tabbar, avatar, stars, catName, catIcon, problemName, slotName, statusBadge, timeline, empty, sheet, close, langBtn, fmtTime, fmtDate } from '../ui.js';
 import { mountMap, pickMap, markersMap } from '../map.js';
+import { helpCard, cashNote, askCancel, askRefuse, surveyCard } from './shared.js';
 import { eventOn, evName, evMsg, bannerArt, playEffect } from '../events.js';
 import { go, rerender, query } from '../router.js';
 
@@ -299,6 +300,7 @@ export function track({ id }) {
     case 'confirmed':
       band = `<div class="status-band">${no}<h2>${c.catering ? t('booking_confirmed') : t('rdv_confirmed')}</h2><div class="sub">${c.catering ? t('booking_confirmed_sub') : t('rdv_confirmed_sub', { name: esc(au.firstName), when: r.slot ? slotName(r.slot) : '' })}</div></div>`;
       main = agree(true, true);
+      footer = `<button class="btn ghost" data-act="cancel-req" data-id="${r.id}">${t('cancel')}</button>`;
       break;
     case 'enroute':
       band = `<div class="status-band">${no}<h2>${t('name_on_way', { name: esc(au.firstName) })}</h2><div class="sub" data-live="eta">${t('arrival_at', { time: arrival(), min: eta(), km: kmTxt() })}</div></div>`;
@@ -315,6 +317,7 @@ export function track({ id }) {
       band = `<div class="status-band">${no}<h2>${t('all_done')}</h2><div class="sub">${t('thanks_review')}</div></div>`;
       main = `<div class="card"><div class="kv"><span>${t('total')}</span><b>${money(total)}</b></div><div class="kv"><span>${t('deposit')}</span><span>${money(r.deposit)}</span></div><div class="kv"><span>${t('paid_after')}</span><span>${money(r.paidRest)}</span></div>${r.review?.tip ? `<div class="kv"><span>${t('tip')}</span><span>${money(r.review.tip)}</span></div>` : ''}</div>
         ${r.review ? `<div class="card" style="gap:6px"><div class="row between"><b>${t('your_review')}</b>${stars(r.review.stars)}</div>${r.review.text ? `<p class="small">${esc(r.review.text)}</p>` : ''}</div>` : ''}`;
+      main += surveyCard(r, 'client');
       footer = au ? `<a class="btn" href="#/request/new?cat=${r.category}&art=${r.artisanId}">${t('book_again', { name: esc(au.firstName) })}</a>` : '';
       break;
     case 'refused':
@@ -322,7 +325,7 @@ export function track({ id }) {
       footer = `<a class="btn" href="#/cat/${r.category}">${t('find_other')}</a>`;
       break;
     case 'cancelled':
-      band = `<div class="status-band" style="background:#5E6763"><h2>${t('st_cancelled')}</h2><div class="sub">${t('cancelled_sub')}</div></div>`;
+      band = `<div class="status-band" style="background:#5E6763"><h2>${t('st_cancelled')}</h2><div class="sub">${r.cancelReason ? esc((r.cancelledBy === r.clientId ? t('cancelled_by_you') : t('cancelled_by_pro')) + ' · ' + r.cancelReason) : t('cancelled_sub')}</div></div>`;
       footer = `<a class="btn" href="#/request/new?cat=${r.category}">${t('new_request')}</a>`;
       break;
   }
@@ -339,6 +342,7 @@ export function track({ id }) {
       ${artisanCard}
       <div class="card"><div class="label">${t('progress')}</div>${timeline(r)}</div>
       <div class="card small" style="gap:6px"><div class="kv"><span>${t('address')}</span><span style="text-align:end">${esc(r.address)}</span></div>${r.slot ? `<div class="kv"><span>${t('when')}</span><span>${slotName(r.slot)}</span></div>` : ''}${r.problems.length ? `<div class="kv"><span>${t('problem')}</span><span>${r.problems.map(problemName).join(', ')}</span></div>` : ''}</div>
+      ${helpCard(r)}
     </div>
     ${footer ? `<div class="footer-cta">${footer}</div>` : ''}
   </div>`;
@@ -364,17 +368,18 @@ export function pay({ id }) {
   const r = request(id);
   if (!r || r.status !== 'quote') return go('request/' + id);
   const total = quoteTotal(r.quote), dep = Math.round(total * DEPOSIT);
-  const m = r._pm || 'card';
-  const opts = [['card', 'card', t('pm_card'), t('pm_card_sub')], ['cashplus', 'cash', t('pm_cashplus'), t('pm_cashplus_sub')], ['transfer', 'bank', t('pm_transfer'), t('pm_transfer_sub')]];
+  const m = r._pm || 'cash';
+  const opts = [['cash', 'wallet', t('pm_cash_test'), t('pm_cash_test_sub')], ['card', 'card', t('pm_card') + ' ' + t('simulated'), t('pm_card_sub')], ['cashplus', 'cash', t('pm_cashplus') + ' ' + t('simulated'), t('pm_cashplus_sub')]];
   return { html: `<div class="screen">${topbar(t('pay_deposit'), t('pay_step'))}
     <div class="scroll tight">
       <div class="card green center" style="padding:24px 16px"><span class="small" style="opacity:.85">${t('deposit_pct_now', { pct: Math.round(DEPOSIT * 100) })}</span><span class="big-price" style="font-size:40px">${money(dep)}</span><span class="small" style="opacity:.85">${t('on_total', { total: money(total) })}</span></div>
+      ${cashNote()}
       <div class="label">${t('payment_method')}</div>
       ${opts.map(([k, ic, title, sub]) => `<div class="radio ${m === k ? 'on' : ''}" data-act="pm" data-v="${k}" data-id="${r.id}" role="radio" aria-checked="${m === k}"><i class="dot"></i>${icon(ic, 22)}<div class="grow"><b>${title}</b><div class="small muted">${sub}</div></div></div>`).join('')}
       ${m === 'card' ? `<div class="card soft small row top">${icon('lock', 18)}<span>${t('card_demo')}</span></div>` : ''}
       <p class="xs muted">${t('deposit_policy')}</p>
     </div>
-    <div class="footer-cta"><button class="btn" data-act="pay" data-id="${r.id}">${icon('lock', 18)} ${t('pay_amount', { amount: money(dep) })}</button></div></div>` };
+    <div class="footer-cta"><button class="btn" data-act="pay" data-id="${r.id}">${m === 'cash' ? `${icon('check', 18)} ${t('confirm_cash_deposit', { amount: money(dep) })}` : `${icon('lock', 18)} ${t('pay_amount', { amount: money(dep) })}`}</button></div></div>` };
 }
 
 const TAGS = ['ponctuel', 'propre', 'poli', 'prix', 'conseil'];
@@ -391,6 +396,7 @@ export function review({ id }) {
       <h2>${c.catering ? t('delivered') : t('repaired')}</h2><p>${t('check_and_pay', { name: esc(au.firstName) })}</p></div>
     <form class="scroll tight" data-form="review" data-id="${r.id}">
       ${r.after ? `<div class="grid2"><div class="col"><span class="xs muted">${t('before')}</span><div style="height:110px;border-radius:12px;background:${r.photos[0] ? `url('${r.photos[0]}') center/cover` : '#E4E2DA'}"></div></div><div class="col"><span class="xs muted">${t('after')}</span><div style="height:110px;border-radius:12px;background:url('${r.after}') center/cover"></div></div></div>` : ''}
+      ${cashNote()}
       <div class="card">
         <div class="kv"><span>${t('quote_total')}</span><span>${money(total)}</span></div>
         <div class="kv"><span>${t('deposit_already')}</span><span>− ${money(r.deposit)}</span></div>
@@ -518,15 +524,20 @@ export const actions = {
     const slot = c.catering ? null : (D.urgent ? 'asap' : `${D.day}|${D.period}`);
     const r = createRequest({ category: D.cat, problems: D.problems, desc: D.desc, photos: D.photos, address: D.address, pos: D.pos, slot, targetId: D.artisanId, service: D.service, guests: D.guests, date: D.date });
     if (D.artisanId) addMessage(r.id, r.clientId, D.artisanId, D.desc || t('new_request_msg'));
-    save(true);
+    save(true).then(() => notifyEvent('new_request', r.id));
     D = null;
     toast(t('request_sent'));
     go('request/' + r.id);
   },
   'cancel-req'(el) {
     const r = request(el.dataset.id);
-    if (!confirm(t('confirm_cancel'))) return;
-    setStatus(r, 'cancelled'); save(); toast(t('request_cancelled'));
+    if (r.status === 'searching') {
+      if (!confirm(t('confirm_cancel'))) return;
+      r.cancelReason = t('rs_avant_maalem'); r.cancelledBy = db.uid;
+      setStatus(r, 'cancelled'); save(); toast(t('request_cancelled'));
+      return;
+    }
+    askCancel(r, 'client');
   },
   'refuse-quote'(el) {
     const r = request(el.dataset.id);
@@ -538,20 +549,17 @@ export const actions = {
       addMessage(r.id, r.clientId, r.artisanId, t('revised_refused_msg'));
       return save();
     }
-    if (!confirm(t('confirm_refuse_free'))) return;
-    setStatus(r, 'refused');
-    addMessage(r.id, r.clientId, r.artisanId, t('quote_refused_msg'));
-    save();
+    askRefuse(r);
   },
   pm(el) { const r = request(el.dataset.id); r._pm = el.dataset.v; save(true); rerender(); },
   pay(el) {
     const r = request(el.dataset.id);
     el.disabled = true; el.textContent = t('paying');
     setTimeout(() => {
-      r.deposit = Math.round(quoteTotal(r.quote) * DEPOSIT); r.payMethod = r._pm || 'card'; delete r._pm;
+      r.deposit = Math.round(quoteTotal(r.quote) * DEPOSIT); r.payMethod = r._pm || 'cash'; delete r._pm;
       setStatus(r, 'confirmed');
-      addMessage(r.id, r.clientId, r.artisanId, t('quote_accepted_msg', { amount: money(r.deposit) }));
-      save(true); toast(t('payment_ok')); go('request/' + r.id);
+      addMessage(r.id, r.clientId, r.artisanId, t(r.payMethod === 'cash' ? 'quote_accepted_cash_msg' : 'quote_accepted_msg', { amount: money(r.deposit) }));
+      save(true).then(() => notifyEvent('quote_accepted', r.id)); toast(t('quote_ok')); go('request/' + r.id);
     }, 900);
   },
   'accept-revised'(el) {
@@ -581,7 +589,7 @@ export const actions = {
       <button class="btn">${t('save')}</button></form>`);
   },
   help() {
-    sheet(`<h2 style="font-size:20px">${t('help_guarantee')}</h2><p>${t('help_text')}</p><a class="btn" href="#/terms">${icon('file', 18)} ${t('read_terms')}</a>`);
+    sheet(`<h2 style="font-size:20px">${t('help_guarantee')}</h2><p>${t('help_text')}</p>${helpCard(null)}<a class="btn" href="#/terms">${icon('file', 18)} ${t('read_terms')}</a>`);
   },
 };
 function keepText(r) {

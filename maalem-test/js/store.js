@@ -2,8 +2,10 @@
 // Les écrans lisent et modifient l'objet `db` ; `save()` envoie les changements à la base,
 // et les changements faits par les autres arrivent en direct (temps réel).
 import { getClient } from './backend.js';
-import { KYC_ENABLED } from './config.js';
-export { KYC_ENABLED };
+import * as CFG from './config.js';
+export const KYC_ENABLED = !!CFG.KYC_ENABLED;
+export const SUPPORT_WHATSAPP = CFG.SUPPORT_WHATSAPP || '';
+export const EMAILS_ENABLED = CFG.EMAILS_ENABLED !== false;
 import { km } from './util.js';
 
 export const HOME = [33.5862, -7.6326]; // Maârif, Casablanca (position par défaut)
@@ -47,7 +49,7 @@ export function slotFits(avail, urgent, slot) {
 const PREFS = 'maalem-prefs';
 const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREFS)) || {}; } catch { return {}; } })();
 export const db = {
-  users: [], artisans: [], requests: [], messages: [], reviews: [], ads: [], live: {}, stats: {},
+  users: [], artisans: [], requests: [], messages: [], reviews: [], ads: [], feedback: [], live: {}, stats: {},
   session: null, lang: prefs.lang || null, uid: null, ready: false,
 };
 export function savePrefs() { try { localStorage.setItem(PREFS, JSON.stringify({ lang: db.lang })); } catch {} }
@@ -94,8 +96,8 @@ const M = {
   },
   requests: {
     pk: 'id',
-    from: r => ({ id: r.id, clientId: r.client_id, targetId: r.target_id, artisanId: r.artisan_id, category: r.category, problems: r.problems || [], desc: r.description || '', photos: r.photos || [], address: r.address || '', pos: pos(r.lat, r.lng) || HOME, slot: r.slot, date: r.event_date, guests: r.guests, service: r.service, status: r.status, statusAt: ms(r.status_at), enrouteAt: ms(r.enroute_at), timeline: r.timeline || [], quote: r.quote, deposit: r.deposit || 0, paidRest: r.paid_rest || 0, payMethod: r.pay_method, after: r.after_photo, declined: r.declined || [], distance: r.distance, createdAt: ms(r.created_at), review: null }),
-    to: r => ({ id: r.id, client_id: r.clientId, target_id: r.targetId || null, category: r.category, problems: r.problems, description: r.desc || null, photos: r.photos || [], address: r.address, lat: r.pos?.[0] ?? null, lng: r.pos?.[1] ?? null, slot: r.slot || null, event_date: r.date || null, guests: r.guests ? Number(r.guests) : null, service: r.service || null, status: r.status, status_at: iso(r.statusAt), enroute_at: iso(r.enrouteAt), timeline: r.timeline, quote: r.quote || null, deposit: r.deposit || 0, paid_rest: r.paidRest || 0, pay_method: r.payMethod || null, after_photo: r.after || null, distance: r.distance ?? null }),
+    from: r => ({ id: r.id, clientId: r.client_id, targetId: r.target_id, artisanId: r.artisan_id, category: r.category, problems: r.problems || [], desc: r.description || '', photos: r.photos || [], address: r.address || '', pos: pos(r.lat, r.lng) || HOME, slot: r.slot, date: r.event_date, guests: r.guests, service: r.service, status: r.status, statusAt: ms(r.status_at), enrouteAt: ms(r.enroute_at), timeline: r.timeline || [], quote: r.quote, deposit: r.deposit || 0, paidRest: r.paid_rest || 0, payMethod: r.pay_method, after: r.after_photo, cancelReason: r.cancel_reason || '', cancelledBy: r.cancelled_by || null, refuseReason: r.refuse_reason || '', declined: r.declined || [], distance: r.distance, createdAt: ms(r.created_at), review: null }),
+    to: r => ({ id: r.id, client_id: r.clientId, target_id: r.targetId || null, category: r.category, problems: r.problems, description: r.desc || null, photos: r.photos || [], address: r.address, lat: r.pos?.[0] ?? null, lng: r.pos?.[1] ?? null, slot: r.slot || null, event_date: r.date || null, guests: r.guests ? Number(r.guests) : null, service: r.service || null, status: r.status, status_at: iso(r.statusAt), enroute_at: iso(r.enrouteAt), timeline: r.timeline, quote: r.quote || null, deposit: r.deposit || 0, paid_rest: r.paidRest || 0, pay_method: r.payMethod || null, after_photo: r.after || null, cancel_reason: r.cancelReason || null, cancelled_by: r.cancelledBy || null, refuse_reason: r.refuseReason || null, distance: r.distance ?? null }),
     list: () => db.requests,
     mine: r => r.clientId === db.uid || r.artisanId === db.uid || isAdmin(),
   },
@@ -227,6 +229,10 @@ const loaders = {
     const rows = await fetchAll('messages'); if (!rows) return;
     db.messages = rows.map(M.messages.from).sort((a, b) => a.at - b.at); db.messages.forEach(m => remember('messages', m));
   },
+  async feedback() {
+    const rows = await fetchAll('feedback'); if (!rows) return;
+    db.feedback = rows.map(f => ({ id: f.id, req: f.request_id, userId: f.user_id, role: f.role, nps: f.nps, text: f.body || '', at: ms(f.created_at) }));
+  },
   async reviews() {
     const rows = await fetchAll('reviews'); if (!rows) return;
     db.reviews = rows.map(M.reviews.from); db.reviews.forEach(r => remember('reviews', r)); attachReviews();
@@ -281,7 +287,7 @@ function refreshSession() {
 export async function reloadAll() {
   if (!db.uid) return;
   await loaders.profiles();
-  await Promise.all([loaders.artisans(), loaders.messages(), loaders.reviews(), loaders.ads(), loaders.live_positions(), loaders.stats()]);
+  await Promise.all([loaders.artisans(), loaders.messages(), loaders.reviews(), loaders.ads(), loaders.live_positions(), loaders.stats(), loaders.feedback()]);
   await loaders.requests();
   computeStats(); refreshSession();
 }
@@ -418,6 +424,32 @@ export function matchingArtisans(cat, pos, slot) {
     && km(pos || HOME, posOfArtisan(a)) <= (a.radiusKm || 15) && slotFits(a.avail, a.urgent, slot))
     .map(a => ({ ...a, dist: km(pos || HOME, posOfArtisan(a)) }))
     .sort((x, y) => (y.rating - x.rating) || (x.dist - y.dist));
+}
+// E-mails automatiques : envoyés par le serveur (fonction notify), sans bloquer l'application
+export function notifyEvent(event, rid) {
+  if (!EMAILS_ENABLED || !sb) return;
+  sb.functions.invoke('notify', { body: { event, rid } }).catch(() => {});
+}
+// Questionnaire de fin de mission
+export async function sendFeedback(rid, role, nps, text) {
+  const row = { request_id: rid, user_id: db.uid, role, nps, body: text || null };
+  const { error } = await sb.from('feedback').insert(row);
+  if (!error) db.feedback.push({ id: newId(), req: rid, userId: db.uid, role, nps, text: text || '', at: Date.now() });
+  return error || null;
+}
+export const myFeedback = rid => db.feedback.find(f => f.req === rid && f.userId === db.uid);
+// Lien WhatsApp vers l'assistance, avec le numéro de la demande
+export function waLink(text) {
+  const n = String(SUPPORT_WHATSAPP).replace(/\D/g, '').replace(/^0/, '212');
+  return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : '';
+}
+// Export complet de ce que l'administration voit (sauvegarde)
+export async function exportAll() {
+  const out = { exported_at: new Date().toISOString() };
+  for (const t of ['profiles', 'artisans', 'artisan_private', 'services', 'requests', 'messages', 'reviews', 'ads', 'feedback', 'mail_log']) {
+    out[t] = (await fetchAll(t)) || [];
+  }
+  return out;
 }
 export function reviewsOf(id) { return db.reviews.filter(r => r.artisanId === id).sort((a, b) => b.at - a.at); }
 export function messagesOf(reqId) { return db.messages.filter(m => m.req === reqId); }

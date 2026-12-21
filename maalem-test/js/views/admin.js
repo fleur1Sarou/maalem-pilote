@@ -2,7 +2,7 @@
 import { t } from '../i18n.js';
 import { icon } from '../icons.js';
 import { esc, money, toast, now } from '../util.js';
-import { db, save, user, artisan, fullName, shortName, quoteTotal, deleteUser, category, removeAd, newId, COMMISSION, BLOCK_LIMIT, DEPOSIT, callFunction, reloadAll, KYC_ENABLED } from '../store.js';
+import { db, save, user, artisan, fullName, shortName, quoteTotal, deleteUser, category, removeAd, newId, COMMISSION, BLOCK_LIMIT, DEPOSIT, callFunction, reloadAll, KYC_ENABLED, exportAll } from '../store.js';
 import { EVENTS, evName, setPreview, playEffect, previewId } from '../events.js';
 import { readImage } from '../util.js';
 import { brand, catName, statusBadge, problemName, sheet, close, fmtDate, langBtn, logo } from '../ui.js';
@@ -32,9 +32,10 @@ const ago = at => {
 export function admin() {
   const s = query().get('s') || 'dash';
   const pending = db.artisans.filter(a => a.status === 'pending');
-  const nav = [['dash', t('adm_dashboard')], ['pros', t('adm_pros'), pending.length], ['users', t('adm_users')], ['ads', t('adm_ads')], ['orders', t('adm_orders')], ['money', t('adm_money')], ['settings', t('adm_settings')]];
+  const nav = [['dash', t('adm_dashboard')], ['pilot', t('adm_pilot')], ['pros', t('adm_pros'), pending.length], ['users', t('adm_users')], ['ads', t('adm_ads')], ['orders', t('adm_orders')], ['money', t('adm_money')], ['settings', t('adm_settings')]];
   let main = '';
   if (s === 'dash') main = dash(pending);
+  else if (s === 'pilot') main = pilotView();
   else if (s === 'pros') main = pros();
   else if (s === 'orders') main = `<h1 style="font-size:28px">${t('adm_orders')}</h1>${ordersTable(db.requests.slice().sort((a, b) => b.createdAt - a.createdAt))}`;
   else if (s === 'money') main = moneyView();
@@ -109,6 +110,53 @@ function moneyView() {
     </tbody></table></div>`;
 }
 
+// ---------- Suivi du test de 30 jours ----------
+function pilotView() {
+  const R = db.requests;
+  const at = (r, st) => r.timeline.find(x => x.s === st)?.at;
+  const pct = (a, b) => (b ? Math.round(a * 100 / b) + ' %' : '—');
+  const median = arr => { if (!arr.length) return null; const v = arr.slice().sort((x, y) => x - y); return v[Math.floor(v.length / 2)]; };
+  const mins = m => (m == null ? '—' : m < 60 ? Math.round(m) + ' min' : (m / 60).toFixed(1).replace('.', ',') + ' h');
+  const withPro = R.filter(r => r.artisanId);
+  const quoted = R.filter(r => r.timeline.some(x => x.s === 'quote'));
+  const agreed = R.filter(r => r.timeline.some(x => x.s === 'confirmed'));
+  const refused = R.filter(r => r.status === 'refused');
+  const cancelled = R.filter(r => r.status === 'cancelled');
+  const closed = R.filter(r => r.status === 'closed');
+  const tAccept = median(withPro.map(r => at(r, 'assigned')).map((a, i) => a ? (a - withPro[i].createdAt) / 60000 : null).filter(v => v != null));
+  const tQuote = median(quoted.map(r => (at(r, 'quote') && at(r, 'assigned')) ? (at(r, 'quote') - at(r, 'assigned')) / 60000 : null).filter(v => v != null));
+  const volume = closed.reduce((s2, r) => s2 + quoteTotal(r.quote), 0);
+  const stars = db.reviews.length ? (db.reviews.reduce((s2, r) => s2 + r.stars, 0) / db.reviews.length).toFixed(1).replace('.', ',') : '—';
+  const nps = role => { const f = db.feedback.filter(x => x.role === role && x.nps != null); if (!f.length) return '—'; const p = f.filter(x => x.nps >= 9).length, d = f.filter(x => x.nps <= 6).length; return Math.round((p - d) * 100 / f.length) + ` (${f.length})`; };
+  const count = list => Object.entries(list.reduce((m, x) => { const k = x.split(' — ')[0]; m[k] = (m[k] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
+  const reasons = (title, list) => `<div class="card"><b>${title}</b>${list.length ? count(list).map(([k, n]) => `<div class="kv small"><span>${esc(k)}</span><b>${n}</b></div>`).join('') : `<span class="small muted">${t('none_yet')}</span>`}</div>`;
+  const k = (label, value, sub) => `<div class="kpi"><span class="small muted">${label}</span><b>${value}</b><span class="xs muted">${sub || ''}</span></div>`;
+  const pros = db.artisans;
+  const fb = db.feedback.slice().sort((a, b) => b.at - a.at).slice(0, 30);
+  return `<div class="row between"><h1 style="font-size:28px">${t('adm_pilot')}</h1><button class="btn sm" data-act="export-all">${icon('file', 16)} ${t('export_backup')}</button></div>
+    <p class="muted small">${t('pilot_intro')}</p>
+    <div class="kpis">
+      ${k(t('pk_requests'), R.length, t('pk_requests_sub', { n: R.filter(r => Date.now() - r.createdAt < 7 * 864e5).length }))}
+      ${k(t('pk_found'), pct(withPro.length, R.length), t('pk_found_sub', { t: mins(tAccept) }))}
+      ${k(t('pk_quote_time'), mins(tQuote), t('pk_quote_time_sub'))}
+      ${k(t('pk_accept'), pct(agreed.length, quoted.length), t('pk_accept_sub', { a: agreed.length, q: quoted.length }))}
+      ${k(t('pk_closed'), closed.length, money(volume))}
+      ${k(t('pk_cancel'), pct(cancelled.length, R.length), t('pk_cancel_sub', { c: cancelled.length, r: refused.length }))}
+      ${k(t('pk_stars'), stars, t('pk_stars_sub', { n: db.reviews.length }))}
+      ${k(t('pk_nps_client'), nps('client'), t('pk_nps_sub'))}
+      ${k(t('pk_nps_pro'), nps('artisan'), t('pk_nps_sub'))}
+      ${k(t('pk_pros'), pros.filter(a => a.status === 'approved').length, t('pk_pros_sub', { p: pros.filter(a => a.status === 'pending').length, o: pros.filter(a => a.status === 'approved' && a.online).length }))}
+      ${k(t('pk_clients'), db.users.filter(u => u.role === 'client').length, '')}
+    </div>
+    <div class="grid2" style="align-items:start">
+      ${reasons(t('refuse_reasons'), refused.map(r => r.refuseReason).filter(Boolean))}
+      ${reasons(t('cancel_reasons'), cancelled.map(r => r.cancelReason).filter(Boolean))}
+    </div>
+    <div class="card"><b>${t('last_feedback')}</b>
+      ${fb.length ? fb.map(f => { const u = user(f.userId); return `<div class="kv small" style="align-items:flex-start;gap:12px"><span><b>${esc(u ? fullName(u) : '—')}</b> · ${t(f.role === 'client' ? 'client' : 'artisan')}${f.text ? `<br>« ${esc(f.text)} »` : ''}</span><span class="badge ${f.nps >= 9 ? '' : f.nps <= 6 ? 'red' : 'amber'}">${f.nps ?? '—'}/10</span></div>`; }).join('') : `<span class="small muted">${t('none_yet')}</span>`}
+    </div>`;
+}
+
 function settings() {
   return `<h1 style="font-size:28px">${t('adm_settings')}</h1>
     <div class="card" style="max-width:640px"><b>${t('export_title')}</b><p class="small muted">${t('export_help')}</p>
@@ -165,6 +213,18 @@ const d = at => at ? new Date(at).toISOString().replace('T', ' ').slice(0, 16) :
 const stepAt = (r, s) => d([...r.timeline].reverse().find(e => e.s === s)?.at);
 
 export const actions = {
+  async 'export-all'(el) {
+    el.disabled = true; el.textContent = t('exporting');
+    try {
+      const data = await exportAll();
+      const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = `maalem-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(t('export_done'));
+    } catch { toast(t('server_error')); }
+    rerender();
+  },
   'view-file'(el) {
     const a = artisan(el.dataset.id); const u = user(a.userId);
     const img = (src, label) => `<div class="col" style="gap:4px"><span class="xs muted">${label}</span>${src ? `<img src="${src}" alt="${label}" style="border-radius:10px;width:100%;aspect-ratio:1.6;object-fit:cover;background:#eee">` : `<div class="card small muted">—</div>`}</div>`;

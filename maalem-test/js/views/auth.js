@@ -2,7 +2,7 @@
 import { t } from '../i18n.js';
 import { icon } from '../icons.js';
 import { esc, toast, readImage, uid, now } from '../util.js';
-import { db, save, user, artisan, me, CATEGORIES, ZONES, HOME, zonePos, sendEmailCode, verifyEmailCode, authEmail, sessionFromProfile, signInPassword, setPassword, callFunction, KYC_ENABLED } from '../store.js';
+import { db, save, user, artisan, me, CATEGORIES, ZONES, HOME, zonePos, sendEmailCode, verifyEmailCode, authEmail, sessionFromProfile, signInPassword, setPassword, callFunction, KYC_ENABLED, notifyEvent } from '../store.js';
 import { brand, langBtn, topbar, steps, catName, catIcon, logo } from '../ui.js';
 import { go, rerender } from '../router.js';
 
@@ -324,6 +324,7 @@ export const forms = {
     const errs = await save(true);
     if (errs.length) return toast(t('server_error'), 6000);
     if (PW) { await setPassword(PW); PW = ''; }
+    notifyEvent('new_artisan');
     sessionFromProfile();
     sessionStorage.removeItem('maalem-flow'); Object.keys(F).forEach(k => delete F[k]);
     go('pro/pending');
