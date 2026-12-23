@@ -1,3 +1,5 @@
+const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 // Carte de suivi : Leaflet + OpenStreetMap si disponible, sinon un plan dessiné.
 // Affiche la maison du client, l'artisan et une ligne entre les deux, mise à jour en direct.
 import { icon } from './icons.js';
@@ -23,8 +25,9 @@ const homeIcon = () => `<div class="pin-home">${icon('home', 16)}</div>`;
 function leafletMap(el, o) {
   const L = window.L;
   const map = L.map(el, { zoomControl: false });
-  const tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO',
+  // Fonds de carte OpenStreetMap (gratuits, sans clé)
+  const tiles = L.tileLayer(OSM_TILES, {
+    maxZoom: 19, attribution: OSM_ATTR,
   }).addTo(map);
   let errors = 0, swapped = false;
   tiles.on('tileerror', () => {
@@ -128,7 +131,7 @@ function svgMap(el, o) {
 // ---------- Carte pour choisir l'adresse (toucher la carte ou glisser l'épingle) ----------
 let extra = [];
 export function destroyExtraMaps() { extra.forEach(m => { try { m.remove(); } catch {} }); extra = []; }
-const tileLayer = L => L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' });
+const tileLayer = L => L.tileLayer(OSM_TILES, { maxZoom: 19, attribution: OSM_ATTR });
 
 export function pickMap(el, pos, onChange) {
   if (!el) return null;
